@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Vegetation Management · Operations Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --font:'Inter',sans-serif;
+  --mono:'DM Mono',monospace;
+  --red:#EC1C24; --red-dark:#C40000; --red-bg:#FEF0F0;
+  --lime:#B2D235; --green:#7FB800; --green-bg:#F2F8E6;
+  --cyan:#00BCF1; --cyan-bg:#E6F8FE;
+  --blue:#337AB7; --blue-bg:#EBF3FA;
+  --teal:#6AB89E; --teal-bg:#EDF6F2;
+  --orange:#FF904F; --orange-bg:#FFF3EB;
+  --bg:#F5F5F5; --surface:#FFFFFF;
+  --text:#1A1A1A; --muted:#6B7280; --rule:#E5E7EB;
+}
+body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:100vh;overflow:hidden}
+*::-webkit-scrollbar{width:4px;height:4px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:var(--rule);border-radius:2px}
+table{border-collapse:collapse;width:100%}
+th{padding:9px 12px;text-align:left;font-size:10px;font-weight:700;letter-spacing:.07em;
+   text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--rule);
+   background:var(--bg);position:sticky;top:0;z-index:1}
+td{padding:10px 12px;border-bottom:1px solid var(--rule);font-size:13px}
+.card{background:var(--surface);border-radius:10px;border:1px solid var(--rule)}
+.lbl{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.mono{font-family:var(--mono)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+
+const { useState, useMemo, useEffect, useRef } = React;
+
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "primaryColor": "#337AB7",
+  "navBg": "#1E3A5F",
+  "navStyle": "deep-blue"
+}/*EDITMODE-END*/;
+
+const NAV_PRESETS = {
+  'deep-blue': { bg: '#1E3A5F', label: 'Deep Blue' },
+  'slate':     { bg: '#2D3748', label: 'Slate' },
+  'navy':      { bg: '#0F2044', label: 'Navy' },
+  'teal-dark': { bg: '#134E4A', label: 'Dark Teal' },
+  'steel':     { bg: '#374151', label: 'Steel' },
+};
+
+function useTweaksInline(defaults) {
+  const [values, setValues] = React.useState(defaults);
+  const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    const onMsg = e => {
+      const t = e?.data?.type;
+      if (t === '__activate_edit_mode') setOpen(true);
+      else if (t === '__deactivate_edit_mode') setOpen(false);
+    };
+    window.addEventListener('message', onMsg);
+    window.parent.postMessage({ type: '__edit_mode_available' }, '*');
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+  const setTweak = React.useCallback((key, val) => {
+    const edits = typeof key === 'object' ? key : { [key]: val };
+    setValues(prev => ({ ...prev, ...edits }));
+    window.parent.postMessage({ type: '__edit_mode_set_keys', edits }, '*');
+  }, []);
+  return { tweaks: values, setTweak, open, setOpen };
+}
+
+const C = {
+  red: '#EC1C24', redDark: '#C40000', redBg: '#FEF0F0',
+  lime: '#B2D235', green: '#7FB800', greenBg: '#F2F8E6',
+  cyan: '#00BCF1', cyanBg: '#E6F8FE',
+  blue: '#337AB7', blueBg: '#EBF3FA',
+  teal: '#6AB89E', tealBg: '#EDF6F2',
+  orange: '#FF904F', orangeBg: '#FFF3EB',
+  bg: '#F5F5F5', surface: '#FFFFFF',
+  text: '#1A1A1A', muted: '#6B7280', rule: '#E5E7EB'
+};
+
+// ─── DATA ─────────────────────────────────────────────────────
+const territories = [
+{ id: 'T1', name: 'North Metro', budget: 4200000, spent: 3650000, cmi: 88, cpm: 1420, milesW: 2570, milesP: 2800, backlog: 210, crews: 8, plannedCrews: 8, forecastEoy: 4180000, customers: 142000 },
+{ id: 'T2', name: 'South Valley', budget: 3100000, spent: 3280000, cmi: 74, cpm: 1680, milesW: 1952, milesP: 1900, backlog: 380, crews: 6, plannedCrews: 7, forecastEoy: 3490000, customers: 98000 },
+{ id: 'T3', name: 'East Ridge', budget: 2750000, spent: 2100000, cmi: 91, cpm: 1310, milesW: 1603, milesP: 2100, backlog: 95, crews: 5, plannedCrews: 5, forecastEoy: 2680000, customers: 74000 },
+{ id: 'T4', name: 'West Plains', budget: 3600000, spent: 3590000, cmi: 82, cpm: 1550, milesW: 2316, milesP: 2300, backlog: 440, crews: 7, plannedCrews: 7, forecastEoy: 3720000, customers: 115000 },
+{ id: 'T5', name: 'Central Hub', budget: 5100000, spent: 4200000, cmi: 79, cpm: 1720, milesW: 2442, milesP: 2900, backlog: 560, crews: 10, plannedCrews: 11, forecastEoy: 5380000, customers: 198000 },
+{ id: 'T6', name: 'Lakeshore', budget: 1800000, spent: 1450000, cmi: 94, cpm: 1280, milesW: 1133, milesP: 1200, backlog: 40, crews: 3, plannedCrews: 3, forecastEoy: 1760000, customers: 42000 }];
+
+
+const feeders = [
+{ id: 'F01', tid: 'T1', name: 'NM-101 Oak Street', ct: 5, ca: 4.8, st: 3.2, cmi: 92, cpm: 1380, mw: 42, mp: 44, sp: 0.88, ot: 58500, dc: 4200, status: 'on-track', priority: 'normal', cust: 8400, rs: 24, con: 'ArborCo' },
+{ id: 'F02', tid: 'T1', name: 'NM-102 Elm Avenue', ct: 5, ca: 6.1, st: 5.8, cmi: 71, cpm: 1620, mw: 38, mp: 44, sp: 1.14, ot: 61400, dc: 22800, status: 'at-risk', priority: 'high', cust: 12100, rs: 71, con: 'GreenTree' },
+{ id: 'F03', tid: 'T2', name: 'SV-201 Maple Drive', ct: 4, ca: 4.2, st: 4.1, cmi: 85, cpm: 1490, mw: 61, mp: 58, sp: 0.96, ot: 91000, dc: 3100, status: 'on-track', priority: 'normal', cust: 9200, rs: 31, con: 'ArborCo' },
+{ id: 'F04', tid: 'T2', name: 'SV-202 Birch Road', ct: 4, ca: 5.4, st: 5.2, cmi: 63, cpm: 1880, mw: 55, mp: 58, sp: 1.22, ot: 103400, dc: 41200, status: 'critical', priority: 'accelerate', cust: 18400, rs: 91, con: 'GreenTree' },
+{ id: 'F05', tid: 'T3', name: 'ER-301 Pine Crest', ct: 6, ca: 5.9, st: 2.4, cmi: 95, cpm: 1250, mw: 55, mp: 56, sp: 0.82, ot: 68750, dc: 900, status: 'on-track', priority: 'normal', cust: 6100, rs: 12, con: 'UtilityPro' },
+{ id: 'F06', tid: 'T3', name: 'ER-302 Cedar Lane', ct: 6, ca: 6.3, st: 1.8, cmi: 88, cpm: 1370, mw: 48, mp: 56, sp: 0.74, ot: 65760, dc: 1200, status: 'defer', priority: 'defer', cust: 5800, rs: 18, con: 'UtilityPro' },
+{ id: 'F07', tid: 'T4', name: 'WP-401 Willow Creek', ct: 5, ca: 5.1, st: 4.9, cmi: 80, cpm: 1540, mw: 74, mp: 72, sp: 1.03, ot: 113960, dc: 5800, status: 'on-track', priority: 'normal', cust: 14200, rs: 42, con: 'ArborCo' },
+{ id: 'F08', tid: 'T4', name: 'WP-402 Aspen Trail', ct: 5, ca: 7.2, st: 6.9, cmi: 58, cpm: 2100, mw: 66, mp: 72, sp: 1.31, ot: 138600, dc: 78400, status: 'critical', priority: 'accelerate', cust: 22800, rs: 96, con: 'IndepCrew' },
+{ id: 'F09', tid: 'T5', name: 'CH-501 Spruce Blvd', ct: 4, ca: 4.4, st: 3.7, cmi: 83, cpm: 1610, mw: 89, mp: 92, sp: 0.94, ot: 143290, dc: 7200, status: 'on-track', priority: 'normal', cust: 31000, rs: 38, con: 'GreenTree' },
+{ id: 'F10', tid: 'T5', name: 'CH-502 Hickory Pass', ct: 4, ca: 5.8, st: 5.6, cmi: 69, cpm: 1940, mw: 82, mp: 92, sp: 1.18, ot: 159080, dc: 51600, status: 'at-risk', priority: 'high', cust: 28400, rs: 78, con: 'IndepCrew' },
+{ id: 'F11', tid: 'T5', name: 'CH-503 Magnolia St', ct: 4, ca: 4.1, st: 3.3, cmi: 77, cpm: 1680, mw: 78, mp: 92, sp: 0.88, ot: 131040, dc: 9800, status: 'on-track', priority: 'normal', cust: 24600, rs: 44, con: 'ArborCo' },
+{ id: 'F12', tid: 'T6', name: 'LS-601 Harbor View', ct: 7, ca: 7.1, st: 1.2, cmi: 96, cpm: 1260, mw: 38, mp: 40, sp: 0.78, ot: 47880, dc: 400, status: 'on-track', priority: 'normal', cust: 4200, rs: 8, con: 'UtilityPro' }];
+
+
+const monthly = [
+{ m: 'Jul', b: 1800000, a: 1650000 }, { m: 'Aug', b: 1800000, a: 1920000 }, { m: 'Sep', b: 1800000, a: 1740000 },
+{ m: 'Oct', b: 1800000, a: 1600000 }, { m: 'Nov', b: 1800000, a: 1850000 }, { m: 'Dec', b: 1800000, a: 1420000 },
+{ m: 'Jan', b: 1900000, a: 1980000 }, { m: 'Feb', b: 1900000, a: 2050000 }, { m: 'Mar', b: 1900000, a: 1760000 },
+{ m: 'Apr', b: 1900000, a: 1830000 }, { m: 'May', b: 1900000, a: null }, { m: 'Jun', b: 1900000, a: null }];
+
+
+const contractors = [
+{ name: 'ArborCo', miles: 327, plan: 330, cpm: 1468, completion: 94, terrs: ['T1', 'T3', 'T4', 'T5'] },
+{ name: 'GreenTree', miles: 194, plan: 218, cpm: 1710, completion: 81, terrs: ['T1', 'T2', 'T5'] },
+{ name: 'UtilityPro', miles: 141, plan: 152, cpm: 1293, completion: 93, terrs: ['T3', 'T6'] },
+{ name: 'IndepCrew', miles: 148, plan: 164, cpm: 2020, completion: 74, terrs: ['T4', 'T5'] }];
+
+
+const weeklyExec = [
+{ wk: 'Wk 36', plan: 420, actual: 398 }, { wk: 'Wk 37', plan: 420, actual: 441 },
+{ wk: 'Wk 38', plan: 420, actual: 387 }, { wk: 'Wk 39', plan: 420, actual: 455 },
+{ wk: 'Wk 40', plan: 440, actual: 428 }, { wk: 'Wk 41', plan: 440, actual: 402 },
+{ wk: 'Wk 42', plan: 440, actual: 467 }, { wk: 'Wk 43', plan: 440, actual: null }];
+
+
+// ─── UTILS ────────────────────────────────────────────────────
+const $$ = {
+  cur: (v) => '$' + (v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : v),
+  pct: (v) => (v * 100).toFixed(0) + '%',
+  num: (v) => v?.toLocaleString() ?? '—'
+};
+const cmiColor = (v) => v >= 88 ? C.green : v >= 75 ? C.orange : C.red;
+const riskColor = (v) => v >= 75 ? C.red : v >= 45 ? C.orange : C.teal;
+
+// ─── PRIMITIVES ───────────────────────────────────────────────
+function Bar({ value, max, color, h = 6, showPct = false }) {
+  const pct = Math.min(100, value / max * 100);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ flex: 1, height: h, background: C.rule, borderRadius: 3, overflow: 'hidden' }}>
+        <div style={{ width: pct + '%', height: '100%', background: value > max ? C.red : color, borderRadius: 3, transition: 'width .4s' }} />
+      </div>
+      {showPct && <span style={{ fontSize: 10, fontFamily: 'var(--mono)', color: C.muted, minWidth: 32, textAlign: 'right' }}>{pct.toFixed(0)}%</span>}
+    </div>);
+
+}
+
+function StatusBadge({ status }) {
+  const map = { 'on-track': { l: 'On Track', c: C.green, bg: C.greenBg }, 'at-risk': { l: 'At Risk', c: C.orange, bg: C.orangeBg }, 'critical': { l: 'Critical', c: C.red, bg: C.redBg }, 'defer': { l: 'Defer', c: C.blue, bg: C.blueBg } };
+  const m = map[status] || map['on-track'];
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 20,
+      background: m.bg, color: m.c, fontSize: 10, fontWeight: 700, letterSpacing: '.03em', textTransform: 'uppercase' }}>
+      <span style={{ width: 5, height: 5, borderRadius: '50%', background: m.c, flexShrink: 0 }} />
+      {m.l}
+    </span>);
+
+}
+
+function KPI({ label, value, sub, delta, deltaLabel, color }) {
+  return (
+    <div className="card" style={{ padding: '16px 20px' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: C.muted, marginBottom: 6 }}>{label}</div>
+      <div style={{ fontSize: 26, fontWeight: 800, fontFamily: 'var(--mono)', lineHeight: 1, color: color || C.text }}>{value}</div>
+      {sub && <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{sub}</div>}
+      {delta !== undefined &&
+      <div style={{ fontSize: 11, fontWeight: 600, marginTop: 6, color: delta > 0 ? C.red : C.teal }}>
+          {delta > 0 ? '▲' : '▼'} {Math.abs(delta).toFixed(1)}% {deltaLabel || 'vs plan'}
+        </div>
+      }
+    </div>);
+
+}
+
+function Donut({ value, max, color, size = 72, stroke = 9 }) {
+  const r = size / 2 - stroke,circ = 2 * Math.PI * r,dash = Math.min(1, value / max) * circ;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.rule} strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke}
+      strokeDasharray={`${dash} ${circ}`} strokeLinecap="round"
+      transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+    </svg>);
+
+}
+
+function ActionBanner({ items }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${items.length},1fr)`, gap: 10, marginTop: 12 }}>
+      {items.map((item, i) =>
+      <div key={i} className="card" style={{ padding: '12px 14px', borderLeft: `4px solid ${item.color}`, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <div style={{ fontSize: 18, flexShrink: 0, lineHeight: 1.2 }}>{item.icon}</div>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: item.color, marginBottom: 2 }}>{item.label}</div>
+            <div style={{ fontSize: 11, color: C.muted, lineHeight: 1.5 }}>{item.desc}</div>
+          </div>
+        </div>
+      )}
+    </div>);
+
+}
+
+function SectionHeader({ title, subtitle, decision, primaryColor }) {
+  const pc = primaryColor || C.blue;
+  return (
+    <div style={{ background: C.surface, borderBottom: `1px solid ${C.rule}`, padding: '14px 24px', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 20 }}>
+        <div>
+          <div style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-.02em' }}>{title}</div>
+          {subtitle && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{subtitle}</div>}
+        </div>
+        {decision &&
+        <div style={{ background: pc+'18', border: `1px solid ${pc}30`, borderRadius: 8,
+          padding: '8px 14px', maxWidth: 380, flexShrink: 0 }}>
+            <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: pc, marginBottom: 2 }}>Key Decision</div>
+            <div style={{ fontSize: 11, fontWeight: 600, color: C.text, lineHeight: 1.4 }}>{decision}</div>
+          </div>
+        }
+      </div>
+    </div>);
+}
+
+// ─── SIDEBAR ──────────────────────────────────────────────────
+function Sidebar({ active, setActive, navBg, primaryColor }) {
+  const pc = primaryColor || C.blue;
+  const views = [
+  { id: 'budget',      num: '01', label: 'Budget & Allocation',    color: pc },
+  { id: 'planning',    num: '02', label: 'Planning & Priority',    color: C.red },
+  { id: 'execution',   num: '03', label: 'Execution & Ops',        color: C.green },
+  { id: 'performance', num: '04', label: 'Performance Mgmt',       color: C.orange },
+  { id: 'strategy',    num: '05', label: 'Strategy & Optimization',color: C.cyan }];
+
+  return (
+    <div style={{ width: 218, background: navBg || '#1E3A5F', display: 'flex', flexDirection: 'column', flexShrink: 0, height: '100vh' }}>
+      <div style={{ padding: '18px 16px', borderBottom: '1px solid rgba(255,255,255,.12)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
+          <div style={{ width: 7, height: 26, background: pc, borderRadius: 2 }} />
+          <div style={{ fontSize: 11, fontWeight: 800, color: 'white', letterSpacing: '.02em', lineHeight: 1.25 }}>VEGETATION<br />MANAGEMENT</div>
+        </div>
+        <div style={{ fontSize: 9, color: 'rgba(255,255,255,.42)', marginTop: 6, letterSpacing: '.04em' }}>OPERATIONS DASHBOARD · FY 2026</div>
+      </div>
+      <nav style={{ flex: 1, padding: '10px 0' }}>
+        <div style={{ padding: '6px 16px 8px', fontSize: 9, fontWeight: 700, letterSpacing: '.1em', color: 'rgba(255,255,255,.35)', textTransform: 'uppercase' }}>Dashboards</div>
+        {views.map((v) => {
+          const isA = active === v.id;
+          return (
+            <button key={v.id} onClick={() => setActive(v.id)} style={{
+              display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 16px',
+              border: 'none', background: isA ? 'rgba(255,255,255,.12)' : 'transparent',
+              borderLeft: `3px solid ${isA ? v.color : 'transparent'}`,
+              cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font)', transition: 'all .12s'
+            }}>
+              <span style={{ fontSize: 10, fontWeight: 700, color: isA ? v.color : 'rgba(255,255,255,.35)', fontFamily: 'var(--mono)', minWidth: 18 }}>{v.num}</span>
+              <span style={{ fontSize: 12, fontWeight: isA ? 700 : 400, color: isA ? 'white' : 'rgba(255,255,255,.58)', lineHeight: 1.3 }}>{v.label}</span>
+            </button>);
+        })}
+      </nav>
+      <div style={{ padding: '12px 16px', borderTop: '1px solid rgba(255,255,255,.12)' }}>
+        <div style={{ fontSize: 9, color: 'rgba(255,255,255,.35)' }}>Last updated</div>
+        <div style={{ fontSize: 10, color: 'rgba(255,255,255,.52)', fontWeight: 600, marginBottom: 6 }}>May 4, 2026 · 08:14 AM</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <div style={{ width: 5, height: 5, borderRadius: '50%', background: C.green }} />
+          <span style={{ fontSize: 9, color: 'rgba(255,255,255,.40)' }}>6 territories · 12 feeders</span>
+        </div>
+      </div>
+    </div>);
+
+}
+
+// ─── D1: BUDGET & ALLOCATION ──────────────────────────────────
+function D1Budget() {
+  const [selT, setSelT] = useState(null);
+  const totB = territories.reduce((s, t) => s + t.budget, 0);
+  const totS = territories.reduce((s, t) => s + t.spent, 0);
+  const totF = territories.reduce((s, t) => s + t.forecastEoy, 0);
+  const fVar = totF - totB;
+  const avgCPM = Math.round(territories.reduce((s, t) => s + t.cpm, 0) / territories.length);
+
+  return (
+    <div style={{ flex: 1, overflow: 'auto', padding: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 10, marginBottom: 16 }}>
+        <KPI label="Total Budget" value={$$.cur(totB)} sub="FY 2026 allocation" />
+        <KPI label="YTD Actual Spend" value={$$.cur(totS)} sub={`${(totS / totB * 100).toFixed(0)}% of budget`} delta={(totS / totB - 1) * 100} color={totS > totB ? C.red : C.teal} />
+        <KPI label="EoY Forecast" value={$$.cur(totF)} sub={`${fVar > 0 ? '+' : ''}${$$.cur(fVar)} vs budget`} delta={(totF / totB - 1) * 100} deltaLabel="vs budget" color={totF > totB ? C.red : C.teal} />
+        <KPI label="Avg Cost / Mile" value={'$' + avgCPM} sub="All territories" delta={3.2} />
+        <KPI label="Over Budget" value={territories.filter((t) => t.spent > t.budget).length} sub="of 6 territories" color={C.red} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 14, marginBottom: 14 }}>
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.rule}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>Territory Budget vs Spend</div>
+            <div style={{ fontSize: 11, color: C.muted }}>Click row to highlight</div>
+          </div>
+          <table>
+            <thead><tr>
+              <th>Territory</th><th>Budget</th><th>Actual</th><th>EoY Forecast</th>
+              <th style={{ minWidth: 130 }}>Utilization</th><th>Cost/Mile</th><th>Variance</th>
+            </tr></thead>
+            <tbody>
+              {[...territories].sort((a, b) => b.spent / b.budget - a.spent / a.budget).map((t) => {
+                const r = t.spent / t.budget,fv = t.forecastEoy - t.budget,isSel = selT === t.id;
+                return (
+                  <tr key={t.id} onClick={() => setSelT(isSel ? null : t.id)}
+                  style={{ cursor: 'pointer', background: isSel ? C.blueBg : 'white', transition: 'background .1s' }}>
+                    <td style={{ fontWeight: 600 }}>{t.name}</td>
+                    <td className="mono">{$$.cur(t.budget)}</td>
+                    <td className="mono" style={{ color: r > 1 ? C.red : C.teal, fontWeight: 600 }}>{$$.cur(t.spent)}</td>
+                    <td className="mono" style={{ color: t.forecastEoy > t.budget ? C.red : C.muted }}>{$$.cur(t.forecastEoy)}</td>
+                    <td><Bar value={t.spent} max={t.budget} color={r > 1.05 ? C.red : r > 0.95 ? C.orange : C.teal} h={7} showPct /></td>
+                    <td className="mono" style={{ color: t.cpm > 1700 ? C.red : t.cpm > 1500 ? C.orange : C.muted }}>${t.cpm.toLocaleString()}</td>
+                    <td className="mono" style={{ fontWeight: 700, color: fv > 0 ? C.red : C.teal }}>{fv > 0 ? '+' : ''}{$$.cur(fv)}</td>
+                  </tr>);
+
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="card" style={{ padding: '14px 16px' }}>
+            <div className="lbl">Monthly Spend vs Budget</div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 100, marginBottom: 6 }}>
+              {monthly.map((d, i) => {
+                const maxV = 2300000,bh = d.b / maxV * 100,ah = d.a ? d.a / maxV * 100 : 0,over = d.a > d.b;
+                return (
+                  <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 1, height: 100, width: '100%', justifyContent: 'center' }}>
+                      <div style={{ width: '42%', height: bh, background: C.rule, borderRadius: '2px 2px 0 0' }} />
+                      {d.a !== null ?
+                      <div style={{ width: '42%', height: ah, background: over ? C.red : C.teal, opacity: .9, borderRadius: '2px 2px 0 0' }} /> :
+                      <div style={{ width: '42%', height: bh * .65, background: C.rule, opacity: .2, borderRadius: '2px 2px 0 0' }} />
+                      }
+                    </div>
+                    <div style={{ fontSize: 7, color: C.muted, marginTop: 2 }}>{d.m}</div>
+                  </div>);
+
+              })}
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              {[[C.rule, 'Budget'], [C.teal, 'Actual'], [C.red, 'Over']].map(([c, l]) =>
+              <span key={l} style={{ fontSize: 9, color: C.muted, display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <span style={{ width: 8, height: 6, background: c, display: 'inline-block', borderRadius: 1 }} />{l}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: '14px 16px', flex: 1 }}>
+            <div className="lbl">Cost / Mile by Territory</div>
+            {territories.map((t) =>
+            <div key={t.id} style={{ marginBottom: 9 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                  <span style={{ fontSize: 11, fontWeight: 500 }}>{t.name}</span>
+                  <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: t.cpm > 1700 ? C.red : t.cpm > 1500 ? C.orange : C.muted }}>${t.cpm.toLocaleString()}</span>
+                </div>
+                <Bar value={t.cpm} max={2200} color={t.cpm > 1700 ? C.red : t.cpm > 1500 ? C.orange : C.teal} h={5} />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <ActionBanner items={[
+      { icon: '↕', color: C.blue, label: 'Reallocate Budget', desc: 'South Valley & Central Hub over budget — consider shifting from East Ridge ($350K available)' },
+      { icon: '⚑', color: C.red, label: 'Flag High-Risk Gaps', desc: '2 territories forecast to exceed budget by >5% — escalate for approval' },
+      { icon: '↓', color: C.teal, label: 'Adjust Funding Targets', desc: 'Lakeshore underspending — evaluate whether work plan needs adjusting' }]
+      } />
+    </div>);
+
+}
+
+// ─── D2: PLANNING & PRIORITIZATION ───────────────────────────
+function D2Planning() {
+  const [view, setView] = useState('list');
+  const sorted = [...feeders].sort((a, b) => b.rs - a.rs);
+  const totBacklog = territories.reduce((s, t) => s + t.backlog, 0);
+  const atRiskCust = feeders.filter((f) => f.status === 'critical' || f.status === 'at-risk').reduce((s, f) => s + f.cust, 0);
+  const totDeferred = feeders.reduce((s, f) => s + f.dc, 0);
+
+  return (
+    <div style={{ flex: 1, overflow: 'auto', padding: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 10, marginBottom: 16 }}>
+        <KPI label="Critical Feeders" value={feeders.filter((f) => f.status === 'critical').length} sub="Require immediate action" color={C.red} />
+        <KPI label="Total Backlog" value={$$.num(totBacklog) + ' mi'} sub="Unworked miles" delta={8.4} />
+        <KPI label="Customers at Risk" value={$$.num(atRiskCust)} sub="On at-risk/critical feeders" color={C.orange} />
+        <KPI label="Accelerate Now" value={feeders.filter((f) => f.priority === 'accelerate').length} sub="feeders" color={C.red} />
+        <KPI label="Total Deferred Cost" value={$$.cur(totDeferred)} sub="If work is deferred" color={C.orange} />
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' }}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: C.muted }}>View:</span>
+        {[['list', 'Ranked List'], ['quadrant', 'Do Now vs Defer']].map(([v, l]) =>
+        <button key={v} onClick={() => setView(v)} style={{
+          padding: '5px 13px', borderRadius: 6, border: 'none', cursor: 'pointer',
+          fontFamily: 'var(--font)', fontSize: 12, fontWeight: 600, transition: 'all .1s',
+          background: view === v ? C.blue : 'white', color: view === v ? 'white' : C.muted
+        }}>{l}</button>
+        )}
+      </div>
+
+      {view === 'list' &&
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 260px', gap: 14 }}>
+          <div className="card" style={{ overflow: 'hidden' }}>
+            <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.rule}`, fontWeight: 700, fontSize: 14 }}>
+              Feeder Risk Ranking
+            </div>
+            <table>
+              <thead><tr>
+                <th>Feeder</th><th>Risk</th><th>CMI</th><th>Since Trim</th>
+                <th>Cycle vs Target</th><th>Customers</th><th>Deferred $</th><th>Action</th>
+              </tr></thead>
+              <tbody>
+                {sorted.map((f, i) => {
+                const t = territories.find((x) => x.id === f.tid),ratio = f.ca / f.ct,isOff = ratio > 1.05;
+                const rowBg = i < 2 ? C.redBg : i < 5 ? C.orangeBg : 'white';
+                return (
+                  <tr key={f.id} style={{ background: rowBg }}>
+                      <td>
+                        <div style={{ fontWeight: 600, fontSize: 13 }}>{f.name}</div>
+                        <div style={{ fontSize: 10, color: C.muted }}>{t?.name} · {f.con}</div>
+                      </td>
+                      <td>
+                        <div style={{ width: 34, height: 34, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        background: riskColor(f.rs) + '18', border: `2px solid ${riskColor(f.rs)}` }}>
+                          <span style={{ fontSize: 10, fontWeight: 800, fontFamily: 'var(--mono)', color: riskColor(f.rs) }}>{f.rs}</span>
+                        </div>
+                      </td>
+                      <td className="mono" style={{ fontWeight: 700, color: cmiColor(f.cmi) }}>{f.cmi}</td>
+                      <td className="mono" style={{ color: f.st > f.ct ? C.red : C.muted }}>{f.st.toFixed(1)}yr</td>
+                      <td>
+                        <span className="mono" style={{ fontWeight: 700, color: isOff ? C.red : C.teal }}>{f.ca.toFixed(1)}</span>
+                        <span style={{ color: C.muted, fontSize: 11 }}> / {f.ct}yr</span>
+                        {isOff && <span style={{ marginLeft: 4, fontSize: 9, fontWeight: 700, color: C.red, background: C.redBg, padding: '1px 4px', borderRadius: 3 }}>OFF</span>}
+                      </td>
+                      <td className="mono">{$$.num(f.cust)}</td>
+                      <td className="mono" style={{ color: f.dc > 30000 ? C.red : C.muted, fontWeight: f.dc > 30000 ? 700 : 400 }}>{$$.cur(f.dc)}</td>
+                      <td style={{ fontWeight: 700, fontSize: 11,
+                      color: f.priority === 'accelerate' ? C.red : f.priority === 'high' ? C.orange : f.priority === 'defer' ? C.blue : C.muted,
+                      textTransform: 'capitalize' }}>{f.priority}</td>
+                    </tr>);
+
+              })}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="card" style={{ padding: '14px 16px' }}>
+              <div className="lbl">Backlog by Territory (mi)</div>
+              {[...territories].sort((a, b) => b.backlog - a.backlog).map((t) =>
+            <div key={t.id} style={{ marginBottom: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                    <span style={{ fontSize: 12, fontWeight: 500 }}>{t.name}</span>
+                    <span style={{ fontSize: 12, fontFamily: 'var(--mono)', fontWeight: 700,
+                  color: t.backlog > 400 ? C.red : t.backlog > 200 ? C.orange : C.muted }}>{t.backlog}</span>
+                  </div>
+                  <Bar value={t.backlog} max={600} color={t.backlog > 400 ? C.red : t.backlog > 200 ? C.orange : C.teal} h={7} />
+                </div>
+            )}
+            </div>
+            <div className="card" style={{ padding: '14px 16px' }}>
+              <div className="lbl">Priority Mix</div>
+              {[['accelerate', C.red], ['high', C.orange], ['normal', C.teal], ['defer', C.blue]].map(([p, c]) => {
+              const cnt = feeders.filter((f) => f.priority === p).length;
+              return (
+                <div key={p} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 7 }}>
+                    <span style={{ fontSize: 11, textTransform: 'capitalize', minWidth: 76 }}>{p}</span>
+                    <Bar value={cnt} max={feeders.length} color={c} h={6} />
+                    <span style={{ fontSize: 11, fontFamily: 'var(--mono)', minWidth: 14, color: C.muted }}>{cnt}</span>
+                  </div>);
+
+            })}
+            </div>
+          </div>
+        </div>
+      }
+
+      {view === 'quadrant' &&
+      <div className="card" style={{ padding: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>Do Now vs Defer — Impact vs Cost</div>
+              <div style={{ fontSize: 11, color: C.muted }}>X: relative cost · Y: customer impact + risk score</div>
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              {[['on-track', C.teal], ['at-risk', C.orange], ['critical', C.red], ['defer', C.blue]].map(([s, c]) =>
+            <span key={s} style={{ fontSize: 10, display: 'flex', alignItems: 'center', gap: 4, color: C.muted }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: c, display: 'inline-block' }} />{s}
+                </span>
+            )}
+            </div>
+          </div>
+          <div style={{ position: 'relative', height: 320, border: `1px solid ${C.rule}`, borderRadius: 8, background: '#FAFAFA', overflow: 'hidden' }}>
+            <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, background: C.rule }} />
+            <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: C.rule }} />
+            {[
+          { x: '3%', y: '4%', sub: 'DO FIRST', c: C.red },
+          { x: '53%', y: '4%', sub: 'DO SELECTIVELY', c: C.orange },
+          { x: '3%', y: '54%', sub: 'SCHEDULE', c: C.teal },
+          { x: '53%', y: '54%', sub: 'DEFER', c: C.blue }].
+          map((q, i) =>
+          <div key={i} style={{ position: 'absolute', left: q.x, top: q.y, padding: '3px 8px', borderRadius: 4, background: q.c + '14' }}>
+                <div style={{ fontSize: 8, fontWeight: 700, color: q.c, letterSpacing: '.05em' }}>{q.sub}</div>
+              </div>
+          )}
+            {feeders.map((f) => {
+            const x = Math.min(92, f.cpm / 2200 * 80 + (f.sp - 0.7) * 28);
+            const y = Math.min(92, f.cust / 30000 * 55 + (100 - f.cmi) * 0.75 + f.rs * 0.28);
+            const sc = { 'on-track': C.teal, 'at-risk': C.orange, 'critical': C.red, 'defer': C.blue };
+            const c = sc[f.status] || C.teal;
+            return (
+              <div key={f.id} title={`${f.name} · Risk: ${f.rs} · ${$$.num(f.cust)} customers`}
+              style={{ position: 'absolute', left: `calc(${x}% - 11px)`, top: `calc(${100 - y}% - 11px)`,
+                width: 22, height: 22, borderRadius: '50%', background: c + '22', border: `2px solid ${c}`,
+                boxShadow: '0 1px 4px rgba(0,0,0,.15)', cursor: 'default',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 7, fontWeight: 800, color: c, transition: 'transform .15s' }}
+              onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.5)'}
+              onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}>
+                  {f.rs > 60 ? '!' : '·'}
+                </div>);
+
+          })}
+          </div>
+        </div>
+      }
+
+      <ActionBanner items={[
+      { icon: '⚡', color: C.red, label: 'Accelerate 2 Circuits', desc: 'WP-402 Aspen Trail & SV-202 Birch Road — critical risk, $119K deferred' },
+      { icon: '⬇', color: C.blue, label: 'Defer Low-Risk Circuits', desc: 'ER-302 Cedar Lane safe to defer — CMI 88, minimal deferred impact ($1.2K)' },
+      { icon: '↕', color: C.orange, label: 'Adjust Trim Level', desc: 'Consider light trim on 3 feeders to extend budget coverage by ~15%' }]
+      } />
+    </div>);
+
+}
+
+// ─── D3: EXECUTION & OPERATIONS ──────────────────────────────
+function D3Execution() {
+  const totMW = territories.reduce((s, t) => s + t.milesW, 0);
+  const totMP = territories.reduce((s, t) => s + t.milesP, 0);
+  const totC = territories.reduce((s, t) => s + t.crews, 0);
+  const totPC = territories.reduce((s, t) => s + t.plannedCrews, 0);
+  const prod = (totMW / (totC * 18)).toFixed(1);
+
+  return (
+    <div style={{ flex: 1, overflow: 'auto', padding: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 10, marginBottom: 16 }}>
+        <KPI label="Miles Worked" value={$$.num(totMW)} sub={`of ${$$.num(totMP)} planned`} delta={(totMW / totMP - 1) * 100} />
+        <KPI label="Plan Completion" value={(totMW / totMP * 100).toFixed(0) + '%'} sub="YTD vs full plan" color={totMW / totMP > 0.9 ? C.teal : C.orange} />
+        <KPI label="Active Crews" value={totC} sub={`of ${totPC} planned`} color={totC < totPC ? C.orange : C.teal} />
+        <KPI label="Crew Gap" value={totPC - totC} sub="below plan" color={C.orange} />
+        <KPI label="Avg Productivity" value={prod + ' mi'} sub="per crew per week" delta={-2.1} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
+        <div className="card" style={{ padding: '14px 16px' }}>
+          <div className="lbl">Weekly Miles — Plan vs Actual</div>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 110, marginBottom: 8 }}>
+            {weeklyExec.map((w, i) => {
+              const maxV = 520,ph = w.plan / maxV * 110,ah = w.actual ? w.actual / maxV * 110 : 0,over = w.actual > w.plan;
+              return (
+                <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 110, width: '100%', justifyContent: 'center' }}>
+                    <div style={{ width: '44%', height: ph, background: C.rule, borderRadius: '3px 3px 0 0' }} />
+                    {w.actual !== null ?
+                    <div style={{ width: '44%', height: ah, background: over ? C.orange : C.teal, borderRadius: '3px 3px 0 0' }} /> :
+                    <div style={{ width: '44%', height: ph * .6, background: C.rule, opacity: .22, borderRadius: '3px 3px 0 0', borderTop: `2px dashed ${C.muted}` }} />
+                    }
+                  </div>
+                  <div style={{ fontSize: 8, color: C.muted, marginTop: 3, textAlign: 'center' }}>{w.wk}</div>
+                </div>);
+
+            })}
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            {[[C.rule, 'Plan'], [C.teal, 'Actual'], [C.orange, 'Ahead']].map(([c, l]) =>
+            <span key={l} style={{ fontSize: 9, color: C.muted, display: 'flex', alignItems: 'center', gap: 3 }}>
+                <span style={{ width: 8, height: 6, background: c, display: 'inline-block', borderRadius: 1 }} />{l}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '14px 16px' }}>
+          <div className="lbl">Crew Utilization by Territory</div>
+          {territories.map((t) => {
+            const under = t.crews < t.plannedCrews;
+            return (
+              <div key={t.id} style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                  <span style={{ fontSize: 12, fontWeight: 500 }}>{t.name}</span>
+                  <span style={{ fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700,
+                    color: under ? C.orange : C.teal }}>{t.crews} / {t.plannedCrews}</span>
+                </div>
+                <Bar value={t.crews} max={t.plannedCrews} color={under ? C.orange : C.teal} h={7} />
+                {under && <div style={{ fontSize: 10, color: C.orange, marginTop: 1 }}>⚠ {t.plannedCrews - t.crews} short</div>}
+              </div>);
+
+          })}
+        </div>
+      </div>
+
+      <div className="card" style={{ overflow: 'hidden', marginBottom: 14 }}>
+        <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.rule}`, fontWeight: 700, fontSize: 14 }}>
+          Miles Worked vs Plan — Territory & Feeder Detail
+        </div>
+        <table>
+          <thead><tr>
+            <th>Territory / Feeder</th><th>Crews</th><th>Miles Planned</th>
+            <th>Miles Worked</th><th style={{ minWidth: 140 }}>Completion</th><th>Status</th>
+          </tr></thead>
+          <tbody>
+            {territories.map((t) => {
+              const tF = feeders.filter((f) => f.tid === t.id),r = t.milesW / t.milesP;
+              return [
+              <tr key={t.id} style={{ background: C.bg }}>
+                  <td style={{ fontWeight: 700, fontSize: 13 }}>{t.name}</td>
+                  <td className="mono" style={{ fontWeight: 700, color: t.crews < t.plannedCrews ? C.orange : C.teal }}>{t.crews}/{t.plannedCrews}</td>
+                  <td className="mono">{$$.num(t.milesP)}</td>
+                  <td className="mono" style={{ fontWeight: 700, color: r > 0.9 ? C.teal : C.orange }}>{$$.num(t.milesW)}</td>
+                  <td><Bar value={t.milesW} max={t.milesP} color={r > 0.9 ? C.teal : C.orange} h={7} showPct /></td>
+                  <td><StatusBadge status={r > 0.95 ? 'on-track' : r > 0.8 ? 'at-risk' : 'critical'} /></td>
+                </tr>,
+              ...tF.map((f) =>
+              <tr key={f.id} style={{ background: 'white' }}>
+                    <td style={{ paddingLeft: 28, color: C.muted, fontSize: 12 }}>{f.name}</td>
+                    <td />
+                    <td className="mono" style={{ fontSize: 12, color: C.muted }}>{f.mp}</td>
+                    <td className="mono" style={{ fontSize: 12 }}>{f.mw}</td>
+                    <td><Bar value={f.mw} max={f.mp} color={f.mw / f.mp > 0.88 ? C.teal : C.orange} h={5} /></td>
+                    <td><StatusBadge status={f.status} /></td>
+                  </tr>
+              )];
+
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <ActionBanner items={[
+      { icon: '➕', color: C.green, label: 'Add Crews', desc: 'Central Hub & South Valley below plan — add 2 crews each to recover schedule' },
+      { icon: '⇄', color: C.blue, label: 'Rebalance Assignments', desc: 'East Ridge ahead of plan — shift 1 crew to high-backlog West Plains' },
+      { icon: '📋', color: C.muted, label: 'Adjust Circuit Plans', desc: '3 feeders behind plan — consider reducing scope or extending timeline' }]
+      } />
+    </div>);
+
+}
+
+// ─── D4: PERFORMANCE MANAGEMENT ──────────────────────────────
+function D4Performance() {
+  const avgCPM = Math.round(contractors.reduce((s, c) => s + c.cpm, 0) / contractors.length);
+  const avgComp = Math.round(contractors.reduce((s, c) => s + c.completion, 0) / contractors.length);
+
+  return (
+    <div style={{ flex: 1, overflow: 'auto', padding: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, marginBottom: 16 }}>
+        <KPI label="Avg Cost / Mile" value={'$' + avgCPM} sub="All contractors" delta={3.8} />
+        <KPI label="Avg Plan Completion" value={avgComp + '%'} sub="Miles vs plan" color={avgComp > 90 ? C.teal : C.orange} />
+        <KPI label="Underperforming" value={contractors.filter((c) => c.completion < 80).length} sub="contractors below 80%" color={C.red} />
+        <KPI label="High Cost" value={contractors.filter((c) => c.cpm > 1800).length} sub="contractors >$1,800/mi" color={C.orange} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Contractor Scorecards</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            {[...contractors].sort((a, b) => a.completion - b.completion).map((c) => {
+              const pc = c.completion >= 90 ? C.teal : c.completion >= 80 ? C.orange : C.red;
+              const cc = c.cpm > 1800 ? C.red : c.cpm > 1500 ? C.orange : C.teal;
+              return (
+                <div key={c.name} className="card" style={{ padding: '14px 16px', borderLeft: `4px solid ${pc}` }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>{c.name}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <Donut value={c.completion} max={100} color={pc} size={54} stroke={7} />
+                    <div>
+                      <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'var(--mono)', color: pc }}>{c.completion}%</div>
+                      <div style={{ fontSize: 10, color: C.muted }}>Completion</div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    {[['Miles', c.miles + '/' + c.plan, C.text], ['$/Mile', '$' + c.cpm.toLocaleString(), cc]].map(([l, v, vc]) =>
+                    <div key={l} style={{ background: C.bg, borderRadius: 6, padding: '6px 8px' }}>
+                        <div style={{ fontSize: 9, color: C.muted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em' }}>{l}</div>
+                        <div style={{ fontSize: 12, fontWeight: 700, fontFamily: 'var(--mono)', color: vc }}>{v}</div>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ marginTop: 8 }}>
+                    <div style={{ fontSize: 9, color: C.muted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 3 }}>Territories</div>
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {c.terrs.map((t) =>
+                      <span key={t} style={{ fontSize: 9, fontWeight: 600, padding: '1px 6px', borderRadius: 10, background: C.blueBg, color: C.blue }}>
+                          {territories.find((x) => x.id === t)?.name.split(' ')[0]}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>);
+
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="card" style={{ padding: '14px 16px' }}>
+            <div className="lbl">Cost/Mile vs CMI — Efficiency vs Reliability</div>
+            <div style={{ position: 'relative', height: 188, border: `1px solid ${C.rule}`, borderRadius: 6, background: '#FAFAFA', overflow: 'hidden', marginBottom: 4 }}>
+              <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, background: C.rule }} />
+              <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: C.rule }} />
+              {[{ x: '2%', y: '3%', sub: 'OPTIMAL', c: C.teal }, { x: '52%', y: '3%', sub: 'INEFFICIENT', c: C.orange },
+              { x: '2%', y: '52%', sub: 'UNDERINVESTED', c: C.orange }, { x: '52%', y: '52%', sub: 'PROBLEM', c: C.red }].map((q, i) =>
+              <div key={i} style={{ position: 'absolute', left: q.x, top: q.y, padding: '2px 6px', borderRadius: 3, background: q.c + '14' }}>
+                  <div style={{ fontSize: 7, fontWeight: 700, color: q.c, letterSpacing: '.04em' }}>{q.sub}</div>
+                </div>
+              )}
+              {territories.map((t) => {
+                const x = Math.min(90, (t.cpm - 1200) / (2200 - 1200) * 92);
+                const y = Math.min(90, (100 - t.cmi) / 40 * 92);
+                const c = t.cpm > 1700 && t.cmi < 80 ? C.red : t.cpm > 1700 || t.cmi < 80 ? C.orange : C.teal;
+                const abbr = t.name.substring(0, 3).toUpperCase();
+                return (
+                  <div key={t.id} title={`${t.name}: CPM $${t.cpm}, CMI ${t.cmi}`}
+                  style={{ position: 'absolute', left: `calc(${x}% - 14px)`, top: `calc(${y}% - 14px)`,
+                    width: 28, height: 28, borderRadius: '50%', background: c + '20', border: `2px solid ${c}`,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'default' }}>
+                    <span style={{ fontSize: 7, fontWeight: 700, color: c }}>{abbr}</span>
+                  </div>);
+
+              })}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 9, color: C.muted }}>← Low CPM</span>
+              <span style={{ fontSize: 9, color: C.muted }}>High CPM →</span>
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: '14px 16px', flex: 1 }}>
+            <div className="lbl">Plan vs Actual Variance</div>
+            {territories.map((t) => {
+              const v = (t.milesW / t.milesP - 1) * 100;
+              return (
+                <div key={t.id} style={{ marginBottom: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                    <span style={{ fontSize: 11, fontWeight: 500 }}>{t.name}</span>
+                    <span style={{ fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700,
+                      color: v < -10 ? C.red : v < 0 ? C.orange : C.teal }}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>
+                  </div>
+                  <Bar value={t.milesW} max={t.milesP} color={v < -10 ? C.red : v < 0 ? C.orange : C.teal} h={6} />
+                </div>);
+
+            })}
+          </div>
+        </div>
+      </div>
+
+      <ActionBanner items={[
+      { icon: '⚠', color: C.red, label: 'Intervene: IndepCrew', desc: '74% completion, $2,020/mi — highest cost on the network; review contract scope' },
+      { icon: '⚠', color: C.orange, label: 'Monitor: GreenTree', desc: '81% completion trending down — at-risk of missing Q4 targets in 2 territories' },
+      { icon: '✓', color: C.teal, label: 'UtilityPro Best Practice', desc: '93% completion, lowest cost — consider expanding scope in adjacent territories' }]
+      } />
+    </div>);
+
+}
+
+// ─── D5: STRATEGY & OPTIMIZATION ─────────────────────────────
+function D5Strategy() {
+  const [sc, setSc] = useState({ cycleAdj: 0, budgetAdj: 0, crewAdj: 0 });
+  const offCycle = feeders.filter((f) => f.ca > f.ct * 1.05).length;
+  const avgCycle = (feeders.reduce((s, f) => s + f.ca, 0) / feeders.length).toFixed(1);
+  const totDef = feeders.reduce((s, f) => s + f.dc, 0);
+  const totOT = feeders.reduce((s, f) => s + f.ot, 0);
+
+  const adjDef = Math.max(0, totDef * (1 - sc.cycleAdj / 100 * 0.6));
+  const adjCPM = Math.round(territories.reduce((s, t) => s + t.cpm, 0) / territories.length * (1 + sc.crewAdj / 1000));
+  const adjMiles = Math.round(territories.reduce((s, t) => s + t.milesP, 0) * (1 + sc.budgetAdj / 200));
+
+  return (
+    <div style={{ flex: 1, overflow: 'auto', padding: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 10, marginBottom: 16 }}>
+        <KPI label="Off-Cycle Feeders" value={offCycle + ' / ' + feeders.length} sub="Exceeding target" color={C.orange} />
+        <KPI label="Avg Cycle" value={avgCycle + 'yr'} sub="Actual vs targets" delta={4.2} />
+        <KPI label="Total Deferred Cost" value={$$.cur(totDef)} sub="If maintenance skipped" color={C.red} />
+        <KPI label="On-Time Cost" value={$$.cur(totOT)} sub="If done on schedule" color={C.teal} />
+        <KPI label="Deferral Penalty" value={(totDef / totOT * 100).toFixed(0) + '%'} sub="Deferred vs on-time ratio" color={C.orange} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: 14, marginBottom: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="card" style={{ padding: '14px 16px' }}>
+            <div className="lbl">Cycle Length vs Target — All Feeders</div>
+            <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 130, overflowX: 'auto', paddingBottom: 20, position: 'relative' }}>
+              {[...feeders].sort((a, b) => b.ca / b.ct - a.ca / a.ct).map((f, i) => {
+                const maxH = 110,tH = f.ct / 8 * maxH,aH = f.ca / 8 * maxH,isOff = f.ca > f.ct * 1.05;
+                return (
+                  <div key={f.id} style={{ flex: 1, minWidth: 38, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div style={{ position: 'relative', width: '100%', height: maxH, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 2 }}>
+                      <div style={{ width: '40%', height: tH, background: C.rule, borderRadius: '2px 2px 0 0' }} title={`Target: ${f.ct}yr`} />
+                      <div style={{ width: '40%', height: aH, background: isOff ? C.red : C.teal, borderRadius: '2px 2px 0 0', opacity: .88 }} title={`Actual: ${f.ca}yr`} />
+                    </div>
+                    <div style={{ fontSize: 7, color: C.muted, marginTop: 3, textAlign: 'center', maxWidth: 44,
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    title={f.name}>{f.name.split(' ').pop()}</div>
+                  </div>);
+
+              })}
+            </div>
+            <div style={{ display: 'flex', gap: 12 }}>
+              {[[C.rule, 'Target'], [C.teal, 'On cycle'], [C.red, 'Off cycle']].map(([c, l]) =>
+              <span key={l} style={{ fontSize: 9, color: C.muted, display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <span style={{ width: 8, height: 6, background: c, display: 'inline-block', borderRadius: 1 }} />{l}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="card" style={{ overflow: 'hidden' }}>
+            <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.rule}`, fontWeight: 700, fontSize: 14 }}>
+              On-Time vs Deferred Cost by Feeder
+            </div>
+            <table>
+              <thead><tr>
+                <th>Feeder</th><th>On-Time $</th><th>Deferred $</th><th style={{ minWidth: 130 }}>Penalty Ratio</th><th>Status</th>
+              </tr></thead>
+              <tbody>
+                {[...feeders].sort((a, b) => b.dc - a.dc).map((f) => {
+                  const ratio = f.dc / f.ot;
+                  return (
+                    <tr key={f.id}>
+                      <td style={{ fontSize: 12, fontWeight: 600 }}>{f.name}</td>
+                      <td className="mono" style={{ fontSize: 12, color: C.teal }}>{$$.cur(f.ot)}</td>
+                      <td className="mono" style={{ fontSize: 12, fontWeight: 700,
+                        color: f.dc > 30000 ? C.red : f.dc > 10000 ? C.orange : C.muted }}>{$$.cur(f.dc)}</td>
+                      <td>
+                        <Bar value={f.dc} max={f.ot} color={ratio > .4 ? C.red : ratio > .15 ? C.orange : C.teal} h={5} showPct />
+                      </td>
+                      <td><StatusBadge status={f.status} /></td>
+                    </tr>);
+
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="card" style={{ padding: '14px 16px' }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 2 }}>Scenario Modeling</div>
+            <div style={{ fontSize: 11, color: C.muted, marginBottom: 14 }}>Adjust levers to model outcomes</div>
+            {[
+            { key: 'cycleAdj', label: 'Shorten Cycles', unit: '% faster', min: 0, max: 30, step: 5,
+              desc: `Reduce deferred cost by ~${(sc.cycleAdj * 0.6).toFixed(0)}%` },
+            { key: 'budgetAdj', label: 'Budget Increase', unit: '%', min: 0, max: 25, step: 5,
+              desc: `+${(sc.budgetAdj * 2.1).toFixed(0)} additional miles` },
+            { key: 'crewAdj', label: 'Add Crews', unit: 'crews', min: 0, max: 10, step: 1,
+              desc: `+${(sc.crewAdj * 4.2).toFixed(0)} mi/week throughput` }].
+            map((sl) =>
+            <div key={sl.key} style={{ marginBottom: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600 }}>{sl.label}</span>
+                  <span style={{ fontSize: 12, fontFamily: 'var(--mono)', fontWeight: 700, color: C.blue }}>
+                    {sc[sl.key] > 0 ? '+' : ''}{sc[sl.key]} {sl.unit}
+                  </span>
+                </div>
+                <input type="range" min={sl.min} max={sl.max} step={sl.step}
+              value={sc[sl.key]} onChange={(e) => setSc((p) => ({ ...p, [sl.key]: Number(e.target.value) }))}
+              style={{ width: '100%', accentColor: C.blue, cursor: 'pointer' }} />
+                <div style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>{sl.desc}</div>
+              </div>
+            )}
+            <div style={{ borderTop: `1px solid ${C.rule}`, paddingTop: 12, marginTop: 2 }}>
+              <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: C.muted, marginBottom: 8 }}>Outcomes</div>
+              {[
+              ['Projected Deferred $', $$.cur(adjDef), adjDef < totDef ? C.teal : C.orange],
+              ['Projected Avg CPM', '$' + adjCPM.toLocaleString(), adjCPM < 1600 ? C.teal : C.orange],
+              ['Projected Miles', $$.num(adjMiles) + ' mi', adjMiles > 11000 ? C.teal : C.orange]].
+              map(([l, v, c]) =>
+              <div key={l} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6,
+                padding: '7px 10px', borderRadius: 6, background: C.bg }}>
+                  <span style={{ fontSize: 11, color: C.muted }}>{l}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, fontFamily: 'var(--mono)', color: c }}>{v}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: '14px 16px' }}>
+            <div className="lbl">CMI Trend by Territory</div>
+            {territories.map((t) =>
+            <div key={t.id} style={{ marginBottom: 9 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3, alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, fontWeight: 500 }}>{t.name}</span>
+                  <span style={{ fontSize: 14, fontWeight: 800, fontFamily: 'var(--mono)', color: cmiColor(t.cmi) }}>{t.cmi}</span>
+                </div>
+                <Bar value={t.cmi} max={100} color={cmiColor(t.cmi)} h={6} />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <ActionBanner items={[
+      { icon: '↺', color: C.blue, label: 'Adjust Cycle Length', desc: 'WP-402 & SV-202 running 44%+ over target cycle — restructure trim schedule now' },
+      { icon: '$', color: C.teal, label: 'Reallocate Long-Term Funding', desc: 'High deferral ratio signals underinvestment — model budget rebalancing for FY 2027' },
+      { icon: '⛈', color: C.cyan, label: 'Event Impact Adjustment', desc: 'Incorporate weather/outage events into Q4 planning assumptions' }]
+      } />
+    </div>);
+
+}
+
+// ─── ROOT ─────────────────────────────────────────────────────
+const VM = {
+  budget: { title: 'Budget & Allocation', subtitle: 'How should budget be allocated across territories?', decision: 'Should I allocate more / less budget to each territory?' },
+  planning: { title: 'Planning & Prioritization', subtitle: 'Which circuits should we prioritize now vs defer?', decision: '#1 — Which circuits should we do now? Which should be deferred?' },
+  execution: { title: 'Execution & Operations', subtitle: 'Do we have the right number of crews and plan structure?', decision: 'Should I adjust the plan for a crew? Do I need more / less crews?' },
+  performance: { title: 'Performance Management', subtitle: 'Where are performance issues and what should we fix?', decision: 'Should I address performance issues with contractors / territories?' },
+  strategy: { title: 'Strategy & Optimization', subtitle: 'Should we change trimming cycles or long-term strategy?', decision: '#2 — Should I change the cycle for a feeder? How to reallocate long-term?' }
+};
+
+function App() {
+  const [view, setView] = useState('budget');
+  const { tweaks, setTweak, open, setOpen } = useTweaksInline(TWEAK_DEFAULTS);
+  const m = VM[view];
+  const primaryColor = tweaks.primaryColor || '#337AB7';
+  const navBg = tweaks.navBg || '#1E3A5F';
+  const navStyle = tweaks.navStyle || 'deep-blue';
+
+  return (
+    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+      <Sidebar active={view} setActive={setView} navBg={navBg} primaryColor={primaryColor} />
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <SectionHeader title={m.title} subtitle={m.subtitle} decision={m.decision} primaryColor={primaryColor} />
+        {view === 'budget'      && <D1Budget primaryColor={primaryColor}/>}
+        {view === 'planning'    && <D2Planning primaryColor={primaryColor}/>}
+        {view === 'execution'   && <D3Execution primaryColor={primaryColor}/>}
+        {view === 'performance' && <D4Performance primaryColor={primaryColor}/>}
+        {view === 'strategy'    && <D5Strategy primaryColor={primaryColor}/>}
+      </div>
+
+      {open && (
+        <div style={{
+          position: 'fixed', right: 16, bottom: 16, zIndex: 9999, width: 268,
+          background: 'rgba(250,249,247,0.96)', backdropFilter: 'blur(20px)',
+          border: '0.5px solid rgba(255,255,255,0.6)', borderRadius: 14,
+          boxShadow: '0 12px 40px rgba(0,0,0,0.20)', padding: 16,
+          fontFamily: 'var(--font)', fontSize: 12
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <span style={{ fontWeight: 700, fontSize: 13 }}>Tweaks</span>
+            <button onClick={() => { setOpen(false); window.parent.postMessage({ type: '__edit_mode_dismissed' }, '*'); }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: C.muted }}>✕</button>
+          </div>
+
+          <div style={{ fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.07em', color: C.muted, marginBottom: 6 }}>Primary Brand Color</div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+            <input type="color" value={primaryColor} onChange={e => setTweak('primaryColor', e.target.value)}
+              style={{ width: 52, height: 26, border: '0.5px solid rgba(0,0,0,.1)', borderRadius: 6, padding: 0, cursor: 'pointer' }} />
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: C.muted }}>{primaryColor}</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+            {[['#337AB7','Brand Blue'],['#EC1C24','Brand Red'],['#00BCF1','Cyan'],['#7FB800','Green'],['#6B21A8','Purple']].map(([c, l]) => (
+              <button key={c} onClick={() => setTweak('primaryColor', c)} title={l}
+                style={{ width: 24, height: 24, borderRadius: '50%', background: c, padding: 0, cursor: 'pointer',
+                  border: `2.5px solid ${primaryColor === c ? '#1A1A1A' : 'transparent'}` }} />
+            ))}
+          </div>
+
+          <div style={{ fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.07em', color: C.muted, marginBottom: 6 }}>Nav Background</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 6, marginBottom: 8 }}>
+            {Object.entries(NAV_PRESETS).map(([key, { bg, label }]) => (
+              <button key={key} onClick={() => setTweak({ navStyle: key, navBg: bg })}
+                style={{
+                  padding: '7px 4px', borderRadius: 7, cursor: 'pointer',
+                  border: `2px solid ${navStyle === key ? primaryColor : 'transparent'}`,
+                  background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center'
+                }}>
+                <span style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,.8)' }}>{label}</span>
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input type="color" value={navBg} onChange={e => setTweak({ navBg: e.target.value, navStyle: 'custom' })}
+              style={{ width: 52, height: 26, border: '0.5px solid rgba(0,0,0,.1)', borderRadius: 6, padding: 0, cursor: 'pointer' }} />
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: C.muted }}>Custom</span>
+          </div>
+        </div>
+      )}
+    </div>);
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
